@@ -11,19 +11,26 @@ from .model_adapter import cached_visual_features, get_visual_encoder, make_visu
 from .token_merging import token_merging
 
 
-def format_question(question, options):
-    if not isinstance(question, str) or not question.strip():
+def format_question(question, options, *, option_separator=" "):
+    if isinstance(question, str):
+        question = question.strip().removeprefix("<image>").strip()
+    if not isinstance(question, str) or not question:
         raise ValueError("question must be a non-empty string.")
     if (not isinstance(options, list) or not 2 <= len(options) <= 26
             or any(not isinstance(x, str) or not x.strip() for x in options)):
         raise ValueError("options must contain 2–26 non-empty strings.")
-    return question.strip() + "\n" + "\n".join(f"{chr(65 + i)}. {text}" for i, text in enumerate(options))
+    if option_separator not in (" ", "\n"):
+        raise ValueError("option_separator must be a space or newline.")
+    choices = option_separator.join(f"{chr(65 + i)}) {text.strip()}" for i, text in enumerate(options))
+    return f"{question} {choices}"
 
 
 def render_prompt(kind, question):
     if kind not in ("localization", "reasoning"):
         raise ValueError("Unknown prompt kind.")
-    return files("vitos").joinpath("prompts", f"{kind}.txt").read_text(encoding="utf-8").format(question=question)
+    template = files("vitos").joinpath("prompts", f"{kind}.txt").read_text(encoding="utf-8")
+    # Keep the literal braces in the training templates' LaTeX answer instructions.
+    return template.rstrip("\n").replace("{question}", question)
 
 
 class ViToSInference:
@@ -50,10 +57,14 @@ class ViToSInference:
         self.max_new_tokens = max_new_tokens
 
     def _chat(self, kind, question):
-        return self.processor.apply_chat_template([
-            {"role": "user", "content": [{"type": "image"},
-             {"type": "text", "text": render_prompt(kind, question)}]}
-        ], tokenize=False, add_generation_prompt=True)
+        text = {"type": "text", "text": render_prompt(kind, question)}
+        image = {"type": "image"}
+        # Training consumes <image> as a placeholder only for localization.
+        # Reasoning keeps it in the question and places the image after the text.
+        content = [image, text] if kind == "localization" else [text, image]
+        return self.processor.apply_chat_template(
+            [{"role": "user", "content": content}], tokenize=False, add_generation_prompt=True
+        )
 
     @torch.inference_mode()
     def _generate(self, prompt_ids, embeds, grid):
@@ -68,11 +79,12 @@ class ViToSInference:
         return self.processor.tokenizer.decode(response_ids, skip_special_tokens=True)
 
     @torch.inference_mode()
-    def predict(self, image, question, options):
+    def predict(self, image, question, options, *, option_separator=" "):
         """Run one localization and one reasoning response; never uses a gold bbox/answer."""
-        question_text = format_question(question, options)
+        question_text = format_question(question, options, option_separator=option_separator)
         prepared = self.processor(text=[self._chat("localization", question_text)],
-                                  images=[image.convert("RGB")], return_tensors="pt").to(self.device)
+                                  images=[image.convert("RGB")], add_special_tokens=False,
+                                  return_tensors="pt").to(self.device)
         grid = prepared["image_grid_thw"]
         mh, mw = validate_grid(grid, self.merge_size)
         visual = get_visual_encoder(self.model)
@@ -89,8 +101,9 @@ class ViToSInference:
         else:
             sparse_features, sparse_grid = features, grid
             fallback = "missing_or_invalid_bbox"
-        reasoning_ids = self.processor.tokenizer(self._chat("reasoning", question_text),
-                                                  return_tensors="pt")["input_ids"].to(self.device)
+        reasoning_ids = self.processor.tokenizer(
+            self._chat("reasoning", question_text), add_special_tokens=False, return_tensors="pt"
+        )["input_ids"].to(self.device)
         response = self._generate(reasoning_ids, sparse_features, sparse_grid)
         return {"localization_response": localization, "response": response,
                 "bboxes": boxes, "selected_bbox": boxes[0] if boxes else None,

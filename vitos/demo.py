@@ -19,7 +19,7 @@ def load_samples(path):
         if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"] or row["id"] in seen:
             raise ValueError("Every sample must have a unique non-empty string id.")
         seen.add(row["id"])
-        format_question(row["question"], row["options"])
+        format_question(row["question"], row["options"], option_separator=row.get("option_separator", " "))
         if not isinstance(row.get("image"), str) or not row["image"]:
             raise ValueError("image must be a local file path relative to the input JSON.")
         if not (path.parent / row["image"]).is_file():
@@ -49,7 +49,8 @@ def main():
     with args.output.open("x", encoding="utf-8") as handle:
         for row in rows:
             with Image.open(args.input.parent / row["image"]) as image:
-                result = engine.predict(image, row["question"], row["options"])
+                result = engine.predict(image, row["question"], row["options"],
+                                        option_separator=row.get("option_separator", " "))
             result.update({"id": row["id"], "dataset": row.get("dataset", "default"),
                            "options": row["options"]})
             result["settings"] = {"model": args.model, "min_pixels": args.min_pixels,

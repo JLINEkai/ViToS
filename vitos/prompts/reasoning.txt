@@ -1,4 +1,2 @@
-{question}
-
-Answer the question using the provided visual evidence.
-Return your reasoning in <think>...</think> and the final option letter in \boxed{{LETTER}}.
+Question: <image>{question}
+Determine the answer to the question. First provide an internal step-by-step reasoning within <think> </think> tags, then provide a option letter in \boxed{}.

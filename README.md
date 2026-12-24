@@ -107,6 +107,8 @@ This step prepares **inference inputs only**: images, questions, and answer opti
 
 Use a JSON list with a unique `id`, a local `image` path, a `question`, and 2–26 ordered `options`. Image paths resolve relative to the JSON file. `dataset` is optional metadata.
 
+Supply the question and options without labels. Inference formats them as `Question text A) first choice B) second choice`. The optional `option_separator` field defaults to a space. The converter sets it to `"\n"` for ViTAR examples with line breaks between options.
+
 The bundled [example](examples/sample.json) can be used immediately:
 
 ```json
@@ -192,6 +194,8 @@ The equivalent installed command is `vitos-demo`. Defaults use `--device cuda --
 <a id="inference-implementation"></a>
 
 ## 🧩 Inference implementation
+
+The prompts follow the training message order. Localization places the image before the question. Reasoning starts with `Question: <image>` followed by the question and options, then places the image after the text. The literal `<image>` in the reasoning prompt is part of the training text. Each pass has one visual input.
 
 ### 📍 Stage 1: evidence localization
 

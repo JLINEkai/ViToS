@@ -2,18 +2,50 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import torch
 from PIL import Image
 
 from vitos.demo import load_samples, main
 from vitos.grounding import extract_bboxes, map_bbox_to_tokens, validate_grid
+from vitos.inference import ViToSInference, format_question
 from vitos.model_adapter import make_visual_inputs
 from vitos.token_merging import token_merging
 
 
 class CoreTests(unittest.TestCase):
+    def test_training_prompt_text_and_image_order(self):
+        engine = object.__new__(ViToSInference)
+        engine.processor = Mock()
+        question = format_question("Shape?", ["Circle", "Square"])
+        self.assertEqual(question, "Shape? A) Circle B) Square")
+
+        engine._chat("localization", question)
+        call = engine.processor.apply_chat_template.call_args
+        self.assertEqual(call.kwargs, {"tokenize": False, "add_generation_prompt": True})
+        image, text = call.args[0][0]["content"]
+        self.assertEqual(image, {"type": "image"})
+        self.assertTrue(text["text"].startswith(question + " You need to analyze the given medical image."))
+        self.assertTrue(text["text"].endswith(
+            r"<bbox> [[x1, y1, x2, y2], ...] </bbox> \boxed{FINAL ANSWER}"))
+
+        engine._chat("reasoning", question)
+        text, image = engine.processor.apply_chat_template.call_args.args[0][0]["content"]
+        self.assertEqual(image, {"type": "image"})
+        self.assertEqual(text["text"], (
+            "Question: <image>Shape? A) Circle B) Square\n"
+            "Determine the answer to the question. First provide an internal step-by-step reasoning "
+            r"within <think> </think> tags, then provide a option letter in \boxed{}."))
+
+    def test_training_question_line_breaks_and_optional_image_prefix(self):
+        self.assertEqual(format_question("<image>Which {region}?", ["Left", "Right"], option_separator="\n"),
+                         "Which {region}? A) Left\nB) Right")
+        with self.assertRaises(ValueError):
+            format_question("<image>", ["Left", "Right"])
+        with self.assertRaises(ValueError):
+            format_question("Where?", ["Left", "Right"], option_separator="invalid")
+
     def test_bbox_parser_rejects_malformed_and_unsafe_values(self):
         self.assertEqual(extract_bboxes('<bbox>[[0, 0, 1, 1]]</bbox>'), [[0., 0., 1., 1.]])
         for text in ['<bbox>[[1,0,0,1]]</bbox>', '<bbox>[[0,0,NaN,1]]</bbox>',
@@ -78,7 +110,7 @@ class CoreTests(unittest.TestCase):
             manifest, output = path / 'samples.json', path / 'predictions.jsonl'
             manifest.write_text(json.dumps([{
                 'id': 'one', 'image': 'image.png', 'question': 'Shape?',
-                'options': ['Circle', 'Square'], 'answer': 'unused annotation',
+                'options': ['Circle', 'Square'], 'option_separator': '\n', 'answer': 'unused annotation',
                 'bbox': [[0, 0, 1, 1]], 'private_metadata': 'not for output',
             }]))
             argv = ['vitos-demo', '--model', 'test-model', '--input', str(manifest),
@@ -91,6 +123,7 @@ class CoreTests(unittest.TestCase):
                 main()
                 args = factory.return_value.predict.call_args.args
                 self.assertEqual(args[1:], ('Shape?', ['Circle', 'Square']))
+                self.assertEqual(factory.return_value.predict.call_args.kwargs, {'option_separator': '\n'})
                 row = json.loads(output.read_text())
                 self.assertEqual(row['id'], 'one')
                 self.assertEqual(row['response'], 'Generated response')

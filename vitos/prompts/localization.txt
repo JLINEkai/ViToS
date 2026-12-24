@@ -1,6 +1,11 @@
-{question}
+{question} You need to analyze the given medical image. Provide your detailed, step-by-step reasoning based on the image. Then, produce detailed annotations focus on the key regions., ending with the final answer.
 
-Analyze the image and reason about the question. Identify the region relevant to the answer.
-Use normalized bounding-box coordinates in [0, 1], with x1 < x2 and y1 < y2.
-Return your reasoning in <think>...</think>, then a JSON list of boxes inside
-<bbox>[[x1, y1, x2, y2]]</bbox>, then the final option letter in \boxed{{LETTER}}.
+**Instructions:**
+1. Perform a step-by-step reasoning based on the image analysis. Enclose this reasoning process between: <think> Your reasoning process here </think>
+2. Focus on the key regions based on question, produce a bounding box in the format: <bbox> [[x1, y1, x2, y2], ...] </bbox>
+   - `x1, y1` = normalized coordinates of the top-left corner (values in range 0.0 - 1.0)
+   - `x2, y2` = normalized coordinates of the bottom-right corner (values in range 0.0 - 1.0)
+3. Conclude by providing the final option letter to the question in: \boxed{FINAL ANSWER}
+
+**Output format example:**
+<think> Your reasoning process here </think> <bbox> [[x1, y1, x2, y2], ...] </bbox> \boxed{FINAL ANSWER}

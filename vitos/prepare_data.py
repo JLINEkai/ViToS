@@ -80,6 +80,8 @@ def export_parquet(input_dir, output_dir, max_samples=0):
                             "id": f"vitar-16k-{path.stem}-{row_index:06d}",
                             "dataset": "ViTAR-16K", "image": images[digest],
                             "question": question, "options": options,
+                            # A few ViTAR questions put each option after A) on a new line.
+                            **({"option_separator": "\n"} if re.search(r"\n[ \t]*B\)", row["question"]) else {}),
                             "source": {"dataset": "jline/ViTAR-16K", "split": "train",
                                        "shard": path.name, "row": row_index},
                         })

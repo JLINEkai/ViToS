@@ -76,7 +76,8 @@ class ModelAdapterTests(unittest.TestCase):
         # Deterministic localization and preprocessing isolate the handoff to
         # the real Qwen decoder. No pretrained checkpoint is downloaded.
         class Tokenizer:
-            def __call__(self, text, return_tensors):
+            def __call__(self, text, return_tensors, *, add_special_tokens):
+                assert not add_special_tokens
                 return {"input_ids": torch.tensor([[1, 5, 3, 6, 7]])}
 
             def decode(self, ids, skip_special_tokens):
@@ -86,7 +87,7 @@ class ModelAdapterTests(unittest.TestCase):
             tokenizer = Tokenizer()
 
             def apply_chat_template(self, messages, **kwargs):
-                return messages[0]['content'][1]['text']
+                return next(item['text'] for item in messages[0]['content'] if item['type'] == 'text')
 
             def __call__(self, **kwargs):
                 return BatchFeature({"input_ids": torch.tensor([[1, 5] + [3] * 16 + [6, 7]]),

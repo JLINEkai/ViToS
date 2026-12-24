@@ -73,6 +73,14 @@ class DatasetExportTests(unittest.TestCase):
         summary = export_parquet(self.source, self.root / 'export')
         self.assertEqual(summary['samples'], 2)
 
+    def test_export_preserves_multiline_option_layout(self):
+        self.write_shard(['Which? A) One\nB) Two\nC) Three', 'Which? A) One B) Two'])
+        output = self.root / 'export'
+        export_parquet(self.source, output)
+        rows = json.loads((output / 'samples.json').read_text())
+        self.assertEqual(rows[0]['option_separator'], '\n')
+        self.assertNotIn('option_separator', rows[1])
+
     def test_limit_and_invalid_rows_leave_no_partial_export(self):
         self.write_shard(['Which color? A) Blue B) Red', 'Missing options'])
         summary = export_parquet(self.source, self.root / 'one', max_samples=1)
